@@ -94,7 +94,7 @@ final class Plugin {
 		add_action( 'user_register', [ $this, 'flush_pending' ], 10, 1 );
 		add_action( 'profile_update', [ $this, 'flush_pending' ], 10, 1 );
 		add_action( 'after_password_reset', [ $this, 'on_after_password_reset' ], 10, 1 );
-		add_filter( 'rest_pre_insert_user', [ $this, 'on_rest_pre_insert_user' ], 10, 2 );
+		add_filter( 'rest_request_before_callbacks', [ $this, 'on_rest_request_before_callbacks' ], 10, 3 );
 
 		add_filter( 'authenticate', [ $this, 'on_authenticate' ], 99, 3 );
 
@@ -304,32 +304,52 @@ final class Plugin {
 	}
 
 	/**
-	 * REST API user creation and updates (POST /wp/v2/users, POST /wp/v2/users/{id}).
+	 * REST API user creation and updates (POST/PUT/PATCH /wp/v2/users, /wp/v2/users/{id}, /wp/v2/users/me).
 	 *
-	 * @param \stdClass|WP_Error                     $prepared_user User object prepared for wp_insert_user()/wp_update_user().
-	 * @param \WP_REST_Request<array<string, mixed>> $request       Request.
-	 * @return \stdClass|WP_Error
+	 * The users controller ignores errors returned from rest_pre_insert_user, so the check runs just before
+	 * the endpoint callback instead. Because that filter fires before the route's own permission check,
+	 * requests from users who could not perform the change anyway are left alone; the endpoint rejects
+	 * them without the password ever being looked up.
+	 *
+	 * @param mixed                                  $response Response so far (null unless short-circuited).
+	 * @param array<string, mixed>                   $handler  Route handler.
+	 * @param \WP_REST_Request<array<string, mixed>> $request  Request.
+	 * @return mixed
 	 */
-	public function on_rest_pre_insert_user( $prepared_user, $request ) {
-		if ( ! is_object( $prepared_user ) || $prepared_user instanceof WP_Error ) {
-			return $prepared_user;
+	public function on_rest_request_before_callbacks( $response, $handler, $request ) {
+		if ( null !== $response || ! $request instanceof \WP_REST_Request ) {
+			return $response;
 		}
 
-		$password = isset( $prepared_user->user_pass ) && is_string( $prepared_user->user_pass ) ? $prepared_user->user_pass : '';
-		if ( '' === $password ) {
-			return $prepared_user;
+		if ( ! in_array( $request->get_method(), [ 'POST', 'PUT', 'PATCH' ], true ) ) {
+			return $response;
+		}
+
+		if ( 1 !== preg_match( '#^/wp/v2/users(?:/(\d+|me))?$#', $request->get_route(), $matches ) ) {
+			return $response;
+		}
+
+		$password = $request->get_param( 'password' );
+		if ( ! is_string( $password ) || '' === $password ) {
+			return $response;
 		}
 
 		$roles      = [];
-		$identities = self::identities( $prepared_user->user_login ?? '', $prepared_user->user_email ?? '' );
-		if ( ! empty( $prepared_user->ID ) ) {
-			$existing = get_userdata( (int) $prepared_user->ID );
-			if ( $existing instanceof WP_User ) {
-				$roles      = $existing->roles;
-				$identities = array_merge( $identities, self::identities( $existing->user_login, $existing->user_email ) );
+		$identities = self::identities( $request->get_param( 'username' ), $request->get_param( 'email' ) );
+
+		if ( isset( $matches[1] ) ) {
+			$target_id = 'me' === $matches[1] ? get_current_user_id() : (int) $matches[1];
+			$existing  = get_userdata( $target_id );
+			if ( ! $existing instanceof WP_User || ! current_user_can( 'edit_user', $existing->ID ) ) {
+				return $response;
 			}
+			$roles      = $existing->roles;
+			$identities = array_merge( $identities, self::identities( $existing->user_login, $existing->user_email ) );
+		} elseif ( ! current_user_can( 'create_users' ) ) {
+			return $response;
 		}
-		$requested = $request instanceof \WP_REST_Request ? $request->get_param( 'roles' ) : null;
+
+		$requested = $request->get_param( 'roles' );
 		if ( is_array( $requested ) ) {
 			foreach ( $requested as $role ) {
 				if ( is_string( $role ) ) {
@@ -342,9 +362,8 @@ final class Plugin {
 		}
 
 		$error = $this->validate( $password, $roles, $identities );
-
 		if ( null === $error ) {
-			return $prepared_user;
+			return $response;
 		}
 
 		$error->add_data( [ 'status' => 400 ] );
