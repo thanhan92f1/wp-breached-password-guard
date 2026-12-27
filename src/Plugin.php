@@ -95,7 +95,13 @@ final class Plugin {
 		add_action( 'profile_update', [ $this, 'flush_pending' ], 10, 1 );
 		add_action( 'after_password_reset', [ $this, 'on_after_password_reset' ], 10, 1 );
 
+		add_filter( 'authenticate', [ $this, 'on_authenticate' ], 99, 3 );
+
+		add_filter( 'woocommerce_registration_errors', [ $this, 'on_woocommerce_registration_errors' ], 10, 3 );
+		add_action( 'woocommerce_save_account_details_errors', [ $this, 'on_woocommerce_account_details_errors' ], 10, 2 );
+
 		add_action( 'admin_notices', [ $this, 'render_admin_notice' ] );
+		add_action( 'woocommerce_account_content', [ $this, 'render_woocommerce_notice' ], 5 );
 	}
 
 	/**
@@ -126,8 +132,7 @@ final class Plugin {
 			return null;
 		}
 
-		$checker = $this->checker ?? new PasswordChecker( new HibpRangeClient( $settings->timeout(), $settings->cache_ttl() ) );
-		$result  = $checker->check( $password );
+		$result = $this->checker( $settings )->check( $password );
 
 		if ( ! $result->is_available() ) {
 			if ( $settings->fail_open() || ! $settings->is_blocking() ) {
@@ -298,6 +303,124 @@ final class Plugin {
 	}
 
 	/**
+	 * WooCommerce registration, used by both the My Account form ("password") and checkout account
+	 * creation ("account_password"). Nothing is checked when WooCommerce generates the password itself.
+	 *
+	 * @param WP_Error $errors   Errors.
+	 * @param string   $username Username (may be empty when WooCommerce derives it from the email).
+	 * @param string   $email    Email.
+	 * @return WP_Error
+	 */
+	public function on_woocommerce_registration_errors( $errors, $username, $email ) {
+		if ( ! $errors instanceof WP_Error || ! $this->settings()->woocommerce() ) {
+			return $errors;
+		}
+
+		/**
+		 * Filters the password submitted with a WooCommerce registration (e.g. from a custom checkout).
+		 *
+		 * @param string $password Password found in the request ("password" or "account_password"), or ''.
+		 * @param string $username Username.
+		 * @param string $email    Email.
+		 */
+		$password = apply_filters(
+			'breached_password_guard_woocommerce_password',
+			self::posted_password( [ 'password', 'account_password' ] ),
+			$username,
+			$email
+		);
+
+		if ( is_string( $password ) && '' !== $password ) {
+			$this->merge( $errors, $this->validate( $password, [ 'customer' ], self::identities( $username, $email ) ) );
+		}
+
+		return $errors;
+	}
+
+	/**
+	 * WooCommerce My Account > Account details.
+	 *
+	 * @param WP_Error  $errors Errors (passed by reference by WooCommerce).
+	 * @param \stdClass $user   User data being saved; user_pass is only set when the password changes.
+	 * @return void
+	 */
+	public function on_woocommerce_account_details_errors( $errors, $user ): void {
+		if ( ! $this->settings()->woocommerce() ) {
+			return;
+		}
+
+		$this->on_profile_update_errors( $errors, true, $user );
+	}
+
+	/**
+	 * Check an existing password at login and flag or unflag the user. Never blocks the login.
+	 *
+	 * Runs after core's own authentication handlers, so $user is only a WP_User when the credentials were
+	 * valid. The password is re-verified against the stored hash so that application passwords or tokens
+	 * accepted by other handlers are not looked up.
+	 *
+	 * @param WP_User|WP_Error|null $user     Authentication result so far.
+	 * @param string                $username Username or email.
+	 * @param string                $password Submitted password.
+	 * @return WP_User|WP_Error|null
+	 */
+	public function on_authenticate( $user, $username, $password ) {
+		if ( ! $user instanceof WP_User || ! is_string( $password ) || '' === $password ) {
+			return $user;
+		}
+
+		$settings = $this->settings();
+		if ( ! $settings->login_warning() || ! $settings->applies_to( $user->roles ) ) {
+			return $user;
+		}
+
+		if ( ! wp_check_password( $password, $user->user_pass, $user->ID ) ) {
+			return $user;
+		}
+
+		$result = $this->checker( $settings )->check( $password );
+		if ( ! $result->is_available() ) {
+			return $user;
+		}
+
+		if ( $result->is_breached( $settings->threshold() ) ) {
+			// Core may have just rehashed the password, so fingerprint the hash that is stored now.
+			$fresh = get_userdata( $user->ID );
+			BreachFlag::flag( $fresh instanceof WP_User ? $fresh : $user );
+		} else {
+			BreachFlag::clear( $user->ID );
+		}
+
+		return $user;
+	}
+
+	/**
+	 * Remind a flagged user on the WooCommerce My Account page.
+	 *
+	 * @return void
+	 */
+	public function render_woocommerce_notice(): void {
+		if ( ! function_exists( 'wc_print_notice' ) || ! function_exists( 'wc_get_account_endpoint_url' ) ) {
+			return;
+		}
+
+		$user = wp_get_current_user();
+		if ( ! $user->exists() || ! BreachFlag::is_flagged( $user ) ) {
+			return;
+		}
+
+		wc_print_notice(
+			sprintf(
+				'%1$s <a href="%2$s">%3$s</a>',
+				esc_html( self::warning_message() ),
+				esc_url( wc_get_account_endpoint_url( 'edit-account' ) ),
+				esc_html__( 'Change your password', 'wp-breached-password-guard' )
+			),
+			'notice'
+		);
+	}
+
+	/**
 	 * Remind a flagged user in wp-admin to change their password.
 	 *
 	 * @return void
@@ -341,6 +464,16 @@ final class Plugin {
 	 */
 	public static function unavailable_message(): string {
 		return __( 'We could not check this password against known data breaches right now. Please try again in a moment.', 'wp-breached-password-guard' );
+	}
+
+	/**
+	 * Checker for the given settings.
+	 *
+	 * @param Settings $settings Settings.
+	 * @return PasswordChecker
+	 */
+	private function checker( Settings $settings ): PasswordChecker {
+		return $this->checker ?? new PasswordChecker( new HibpRangeClient( $settings->timeout(), $settings->cache_ttl() ) );
 	}
 
 	/**

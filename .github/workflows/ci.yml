@@ -75,3 +75,73 @@ jobs:
 
       - name: Scan git history
         run: ./gitleaks git --no-banner --redact -v .
+
+  integration:
+    name: Integration (PHP ${{ matrix.php }}, WP ${{ matrix.wp }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - php: '8.1'
+            wp: '6.2'
+          - php: '8.2'
+            wp: '6.7'
+          - php: '8.3'
+            wp: latest
+          - php: '8.4'
+            wp: latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+          MYSQL_DATABASE: wordpress_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      WP_CORE_DIR: /tmp/wordpress
+      WP_DB_NAME: wordpress_test
+      WP_DB_USER: root
+      WP_DB_PASSWORD: ''
+      WP_DB_HOST: 127.0.0.1:3306
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mysqli
+          coverage: none
+          tools: composer:v2
+
+      - name: Resolve WordPress version
+        id: wp
+        run: |
+          if [ "${{ matrix.wp }}" = "latest" ]; then
+            version="$(curl -sSf https://api.wordpress.org/core/version-check/1.7/ | jq -r '.offers[0].version')"
+          else
+            version="${{ matrix.wp }}"
+          fi
+          echo "Using WordPress ${version}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "minor=$(echo "${version}" | cut -d. -f1,2)" >> "$GITHUB_OUTPUT"
+
+      - name: Download WordPress
+        run: |
+          mkdir -p "$WP_CORE_DIR"
+          curl -sSfL "https://wordpress.org/wordpress-${{ steps.wp.outputs.version }}.tar.gz" \
+            | tar -xz --strip-components=1 -C "$WP_CORE_DIR"
+
+      - name: Install dependencies (matching WordPress test library)
+        run: |
+          composer require --dev --no-update --no-interaction "wp-phpunit/wp-phpunit:${{ steps.wp.outputs.minor }}.*"
+          composer update --no-interaction --no-progress --prefer-dist
+
+      - name: PHPUnit (WordPress test suite + MySQL)
+        run: vendor/bin/phpunit -c phpunit-integration.xml.dist

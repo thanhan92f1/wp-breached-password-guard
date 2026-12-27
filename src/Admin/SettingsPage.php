@@ -139,6 +139,19 @@ final class SettingsPage {
 						</td>
 					</tr>
 					<tr>
+						<th scope="row"><?php esc_html_e( 'Existing passwords', 'wp-breached-password-guard' ); ?></th>
+						<td>
+							<?php $this->checkbox( 'login_warning', $values['login_warning'], __( 'Check the password at login and remind users whose password is breached. Logins are never blocked.', 'wp-breached-password-guard' ) ); ?>
+							<p class="description"><?php esc_html_e( 'Adds one cached API lookup to each successful login.', 'wp-breached-password-guard' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'WooCommerce', 'wp-breached-password-guard' ); ?></th>
+						<td>
+							<?php $this->checkbox( 'woocommerce', $values['woocommerce'], __( 'Also check passwords on WooCommerce registration, checkout account creation and the Account details form.', 'wp-breached-password-guard' ) ); ?>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row"><?php esc_html_e( 'If the check is unavailable', 'wp-breached-password-guard' ); ?></th>
 						<td>
 							<?php $this->checkbox( 'fail_open', $values['fail_open'], __( 'Accept the password (fail open). Uncheck to reject it until the service responds again.', 'wp-breached-password-guard' ) ); ?>

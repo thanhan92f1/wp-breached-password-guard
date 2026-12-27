@@ -219,4 +219,66 @@ final class PluginTest extends TestCase {
 
 		$this->assertFalse( $errors->has_errors() );
 	}
+
+	public function test_woocommerce_account_form_password_is_checked(): void {
+		[ $plugin ] = $this->plugin( [], $this->breached_range() );
+		$_POST['password'] = 'password';
+
+		$errors = $plugin->on_woocommerce_registration_errors( new \WP_Error(), 'shopper', 'shopper@example.com' );
+
+		$this->assertSame( [ 'bpguard_breached' ], $errors->get_error_codes() );
+	}
+
+	public function test_woocommerce_checkout_account_password_is_checked(): void {
+		[ $plugin ] = $this->plugin( [], $this->breached_range() );
+		$_POST['account_password'] = 'password';
+
+		$errors = $plugin->on_woocommerce_registration_errors( new \WP_Error(), '', 'shopper@example.com' );
+
+		$this->assertTrue( $errors->has_errors() );
+	}
+
+	public function test_woocommerce_checks_can_be_disabled(): void {
+		[ $plugin, $provider ] = $this->plugin( [ 'woocommerce' => '0' ], $this->breached_range() );
+		$_POST['password'] = 'password';
+
+		$errors = $plugin->on_woocommerce_registration_errors( new \WP_Error(), 'shopper', 'shopper@example.com' );
+
+		$this->assertFalse( $errors->has_errors() );
+		$this->assertSame( [], $provider->calls );
+	}
+
+	public function test_woocommerce_generated_password_is_not_checked(): void {
+		[ $plugin, $provider ] = $this->plugin( [], $this->breached_range() );
+
+		$errors = $plugin->on_woocommerce_registration_errors( new \WP_Error(), 'shopper', 'shopper@example.com' );
+
+		$this->assertFalse( $errors->has_errors() );
+		$this->assertSame( [], $provider->calls );
+	}
+
+	public function test_failed_login_is_passed_through_untouched(): void {
+		[ $plugin, $provider ] = $this->plugin( [ 'login_warning' => '1' ], $this->breached_range() );
+		$error                 = new \WP_Error( 'incorrect_password', 'nope' );
+
+		$this->assertSame( $error, $plugin->on_authenticate( $error, 'alice', 'password' ) );
+		$this->assertSame( [], $provider->calls );
+	}
+
+	public function test_login_check_is_off_by_default(): void {
+		[ $plugin, $provider ] = $this->plugin( [], $this->breached_range() );
+		$user                  = new \WP_User();
+
+		$this->assertSame( $user, $plugin->on_authenticate( $user, 'alice', 'password' ) );
+		$this->assertSame( [], $provider->calls );
+	}
+
+	public function test_login_check_skips_credentials_that_are_not_the_account_password(): void {
+		[ $plugin, $provider ] = $this->plugin( [ 'login_warning' => '1' ], $this->breached_range() );
+		Functions\expect( 'wp_check_password' )->once()->andReturn( false );
+		$user = new \WP_User();
+
+		$this->assertSame( $user, $plugin->on_authenticate( $user, 'alice', 'app-password-xyz' ) );
+		$this->assertSame( [], $provider->calls );
+	}
 }
