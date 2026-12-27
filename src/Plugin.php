@@ -94,6 +94,7 @@ final class Plugin {
 		add_action( 'user_register', [ $this, 'flush_pending' ], 10, 1 );
 		add_action( 'profile_update', [ $this, 'flush_pending' ], 10, 1 );
 		add_action( 'after_password_reset', [ $this, 'on_after_password_reset' ], 10, 1 );
+		add_filter( 'rest_pre_insert_user', [ $this, 'on_rest_pre_insert_user' ], 10, 2 );
 
 		add_filter( 'authenticate', [ $this, 'on_authenticate' ], 99, 3 );
 
@@ -300,6 +301,55 @@ final class Plugin {
 		if ( $user instanceof WP_User ) {
 			$this->flush_pending( $user->ID );
 		}
+	}
+
+	/**
+	 * REST API user creation and updates (POST /wp/v2/users, POST /wp/v2/users/{id}).
+	 *
+	 * @param \stdClass|WP_Error                     $prepared_user User object prepared for wp_insert_user()/wp_update_user().
+	 * @param \WP_REST_Request<array<string, mixed>> $request       Request.
+	 * @return \stdClass|WP_Error
+	 */
+	public function on_rest_pre_insert_user( $prepared_user, $request ) {
+		if ( ! is_object( $prepared_user ) || $prepared_user instanceof WP_Error ) {
+			return $prepared_user;
+		}
+
+		$password = isset( $prepared_user->user_pass ) && is_string( $prepared_user->user_pass ) ? $prepared_user->user_pass : '';
+		if ( '' === $password ) {
+			return $prepared_user;
+		}
+
+		$roles      = [];
+		$identities = self::identities( $prepared_user->user_login ?? '', $prepared_user->user_email ?? '' );
+		if ( ! empty( $prepared_user->ID ) ) {
+			$existing = get_userdata( (int) $prepared_user->ID );
+			if ( $existing instanceof WP_User ) {
+				$roles      = $existing->roles;
+				$identities = array_merge( $identities, self::identities( $existing->user_login, $existing->user_email ) );
+			}
+		}
+		$requested = $request instanceof \WP_REST_Request ? $request->get_param( 'roles' ) : null;
+		if ( is_array( $requested ) ) {
+			foreach ( $requested as $role ) {
+				if ( is_string( $role ) ) {
+					$roles[] = $role;
+				}
+			}
+		}
+		if ( [] === $roles ) {
+			$roles[] = self::default_role();
+		}
+
+		$error = $this->validate( $password, $roles, $identities );
+
+		if ( null === $error ) {
+			return $prepared_user;
+		}
+
+		$error->add_data( [ 'status' => 400 ] );
+
+		return $error;
 	}
 
 	/**

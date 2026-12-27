@@ -127,6 +127,9 @@ final class PluginTest extends TestCase {
 		$this->assertNotFalse( has_filter( 'registration_errors', [ $plugin, 'on_registration_errors' ] ) );
 		$this->assertNotFalse( has_action( 'validate_password_reset', [ $plugin, 'on_validate_password_reset' ] ) );
 		$this->assertNotFalse( has_action( 'admin_notices', [ $plugin, 'render_admin_notice' ] ) );
+		$this->assertNotFalse( has_filter( 'rest_pre_insert_user', [ $plugin, 'on_rest_pre_insert_user' ] ) );
+		$this->assertNotFalse( has_filter( 'woocommerce_registration_errors', [ $plugin, 'on_woocommerce_registration_errors' ] ) );
+		$this->assertNotFalse( has_filter( 'authenticate', [ $plugin, 'on_authenticate' ] ) );
 	}
 
 	public function test_registration_with_breached_pass1_adds_error(): void {
