@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<ruleset name="wp-breached-password-guard">
+	<description>WordPress Coding Standards for Breached Password Guard.</description>
+
+	<file>./wp-breached-password-guard.php</file>
+	<file>./uninstall.php</file>
+	<file>./src</file>
+
+	<arg name="extensions" value="php"/>
+	<arg name="cache" value=".phpcs-cache"/>
+	<arg name="colors"/>
+	<arg value="sp"/>
+
+	<config name="minimum_wp_version" value="6.2"/>
+
+	<rule ref="WordPress">
+		<!-- Classes live in PSR-4 named files (src/RangeParser.php). -->
+		<exclude name="WordPress.Files.FileName"/>
+		<!-- Short array syntax is used throughout. -->
+		<exclude name="Universal.Arrays.DisallowShortArraySyntax"/>
+	</rule>
+
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="wp-breached-password-guard"/>
+			</property>
+		</properties>
+	</rule>
+
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="bpguard"/>
+				<element value="breached_password_guard"/>
+				<element value="BreachedPasswordGuard"/>
+			</property>
+		</properties>
+	</rule>
+</ruleset>

@@ -1,0 +1,16 @@
+includes:
+  - vendor/szepeviktor/phpstan-wordpress/extension.neon
+
+parameters:
+  level: 8
+  paths:
+    - wp-breached-password-guard.php
+    - uninstall.php
+    - src
+  bootstrapFiles:
+    - tests/phpstan-bootstrap.php
+  scanFiles:
+    - vendor/php-stubs/woocommerce-stubs/woocommerce-stubs.php
+  # Hook callbacks receive whatever other code passes, so runtime type checks on
+  # documented parameters are intentional.
+  treatPhpDocTypesAsCertain: false
