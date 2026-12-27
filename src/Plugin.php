@@ -134,7 +134,7 @@ final class Plugin {
 				return null;
 			}
 
-			return new WP_Error( 'bpg_unavailable', self::unavailable_message() );
+			return new WP_Error( 'bpguard_unavailable', self::unavailable_message() );
 		}
 
 		if ( ! $result->is_breached( $settings->threshold() ) ) {
@@ -151,7 +151,7 @@ final class Plugin {
 			return null;
 		}
 
-		return new WP_Error( 'bpg_breached', self::breached_message() );
+		return new WP_Error( 'bpguard_breached', self::breached_message() );
 	}
 
 	/**

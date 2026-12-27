@@ -21,7 +21,7 @@ final class BreachFlag {
 	/**
 	 * User meta key.
 	 */
-	public const META_KEY = 'bpg_breached_password';
+	public const META_KEY = 'bpguard_breached_password';
 
 	/**
 	 * Flag the user's current password as breached.

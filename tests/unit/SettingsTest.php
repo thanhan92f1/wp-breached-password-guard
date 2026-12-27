@@ -110,7 +110,7 @@ final class SettingsTest extends TestCase {
 	public function test_load_reads_the_option_and_applies_the_filter(): void {
 		Functions\expect( 'get_option' )
 			->once()
-			->with( 'bpg_settings', [] )
+			->with( 'bpguard_settings', [] )
 			->andReturn( [ 'threshold' => '5' ] );
 		Filters\expectApplied( 'breached_password_guard_settings' )
 			->once()

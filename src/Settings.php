@@ -8,14 +8,14 @@
 namespace BreachedPasswordGuard;
 
 /**
- * Validated, immutable view of the plugin options stored in the "bpg_settings" option.
+ * Validated, immutable view of the plugin options stored in the "bpguard_settings" option.
  */
 final class Settings {
 
 	/**
 	 * Option name.
 	 */
-	public const OPTION = 'bpg_settings';
+	public const OPTION = 'bpguard_settings';
 
 	/**
 	 * Reject breached passwords.

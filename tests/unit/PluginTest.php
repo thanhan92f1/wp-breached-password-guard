@@ -49,7 +49,7 @@ final class PluginTest extends TestCase {
 		$error = $plugin->validate( 'password', [ 'subscriber' ] );
 
 		$this->assertInstanceOf( \WP_Error::class, $error );
-		$this->assertSame( 'bpg_breached', $error->get_error_code() );
+		$this->assertSame( 'bpguard_breached', $error->get_error_code() );
 		$this->assertSame( Plugin::breached_message(), $error->get_error_message() );
 	}
 
@@ -96,7 +96,7 @@ final class PluginTest extends TestCase {
 		$error = $plugin->validate( 'password', [ 'subscriber' ] );
 
 		$this->assertInstanceOf( \WP_Error::class, $error );
-		$this->assertSame( 'bpg_unavailable', $error->get_error_code() );
+		$this->assertSame( 'bpguard_unavailable', $error->get_error_code() );
 	}
 
 	public function test_fail_closed_never_blocks_in_warn_mode(): void {
@@ -135,7 +135,7 @@ final class PluginTest extends TestCase {
 
 		$errors = $plugin->on_registration_errors( new \WP_Error(), 'alice', 'alice@example.com' );
 
-		$this->assertSame( [ 'bpg_breached' ], $errors->get_error_codes() );
+		$this->assertSame( [ 'bpguard_breached' ], $errors->get_error_codes() );
 	}
 
 	public function test_registration_without_password_field_is_untouched(): void {
@@ -165,7 +165,7 @@ final class PluginTest extends TestCase {
 		$errors      = new \WP_Error();
 		$plugin->on_validate_password_reset( $errors, $user );
 
-		$this->assertSame( [ 'bpg_breached' ], $errors->get_error_codes() );
+		$this->assertSame( [ 'bpguard_breached' ], $errors->get_error_codes() );
 	}
 
 	public function test_password_reset_reads_woocommerce_field_name(): void {
@@ -211,7 +211,7 @@ final class PluginTest extends TestCase {
 		$errors           = new \WP_Error();
 		$plugin->on_profile_update_errors( $errors, false, $user );
 
-		$this->assertSame( [ 'bpg_breached' ], $errors->get_error_codes() );
+		$this->assertSame( [ 'bpguard_breached' ], $errors->get_error_codes() );
 
 		$user->role = 'subscriber';
 		$errors     = new \WP_Error();

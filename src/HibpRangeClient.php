@@ -25,7 +25,7 @@ final class HibpRangeClient implements RangeProvider {
 	/**
 	 * Prefix used for transient keys.
 	 */
-	public const TRANSIENT_PREFIX = 'bpg_range_';
+	public const TRANSIENT_PREFIX = 'bpguard_range_';
 
 	/**
 	 * Request timeout in seconds.
@@ -89,7 +89,7 @@ final class HibpRangeClient implements RangeProvider {
 					'Add-Padding' => 'true',
 					'Accept'      => 'text/plain',
 				],
-				'user-agent'  => 'wp-breached-password-guard/' . ( defined( 'BPG_VERSION' ) ? BPG_VERSION : 'dev' ),
+				'user-agent'  => 'wp-breached-password-guard/' . ( defined( 'BPGUARD_VERSION' ) ? BPGUARD_VERSION : 'dev' ),
 			]
 		);
 

@@ -5,5 +5,5 @@
  * @package BreachedPasswordGuard
  */
 
-define( 'BPG_VERSION', '0.0.0' );
-define( 'BPG_FILE', __DIR__ . '/../wp-breached-password-guard.php' );
+define( 'BPGUARD_VERSION', '0.0.0' );
+define( 'BPGUARD_FILE', __DIR__ . '/../wp-breached-password-guard.php' );

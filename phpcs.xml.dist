@@ -31,7 +31,7 @@
 	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
 		<properties>
 			<property name="prefixes" type="array">
-				<element value="bpg"/>
+				<element value="bpguard"/>
 				<element value="breached_password_guard"/>
 				<element value="BreachedPasswordGuard"/>
 			</property>

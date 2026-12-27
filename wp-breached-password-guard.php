@@ -20,8 +20,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'BPG_VERSION', '0.1.0' );
-define( 'BPG_FILE', __FILE__ );
+define( 'BPGUARD_VERSION', '0.1.0' );
+define( 'BPGUARD_FILE', __FILE__ );
 
 require_once __DIR__ . '/src/RangeProvider.php';
 require_once __DIR__ . '/src/RangeParser.php';
@@ -38,6 +38,6 @@ add_action( 'plugins_loaded', [ \BreachedPasswordGuard\Plugin::class, 'boot' ] )
 add_action(
 	'init',
 	static function (): void {
-		load_plugin_textdomain( 'wp-breached-password-guard', false, dirname( plugin_basename( BPG_FILE ) ) . '/languages' );
+		load_plugin_textdomain( 'wp-breached-password-guard', false, dirname( plugin_basename( BPGUARD_FILE ) ) . '/languages' );
 	}
 );

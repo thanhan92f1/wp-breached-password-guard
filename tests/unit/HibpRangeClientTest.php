@@ -51,7 +51,7 @@ final class HibpRangeClientTest extends TestCase {
 	}
 
 	public function test_requests_only_the_prefix_with_padding_and_short_timeout(): void {
-		Functions\expect( 'get_transient' )->once()->with( 'bpg_range_5BAA6' )->andReturn( false );
+		Functions\expect( 'get_transient' )->once()->with( 'bpguard_range_5BAA6' )->andReturn( false );
 		Functions\expect( 'wp_remote_get' )
 			->once()
 			->with(
@@ -91,7 +91,7 @@ final class HibpRangeClientTest extends TestCase {
 		Functions\expect( 'set_transient' )
 			->once()
 			->with(
-				'bpg_range_5BAA6',
+				'bpguard_range_5BAA6',
 				[
 					self::suffix()                        => 10434004,
 					'00D4F6E8FA6EECAD2A3AA415EEC418D38EC' => 2,
@@ -108,7 +108,7 @@ final class HibpRangeClientTest extends TestCase {
 
 	public function test_cached_range_is_returned_without_http_request(): void {
 		$cached = [ self::suffix() => 3 ];
-		Functions\expect( 'get_transient' )->once()->with( 'bpg_range_5BAA6' )->andReturn( $cached );
+		Functions\expect( 'get_transient' )->once()->with( 'bpguard_range_5BAA6' )->andReturn( $cached );
 		Functions\expect( 'wp_remote_get' )->never();
 
 		$this->assertSame( $cached, ( new HibpRangeClient() )->fetch( '5BAA6' ) );

@@ -17,12 +17,12 @@ final class SettingsPage {
 	/**
 	 * Menu slug.
 	 */
-	public const PAGE = 'bpg-settings';
+	public const PAGE = 'bpguard-settings';
 
 	/**
 	 * Settings group used by settings_fields().
 	 */
-	public const GROUP = 'bpg_settings_group';
+	public const GROUP = 'bpguard_settings_group';
 
 	/**
 	 * Register hooks.
@@ -32,7 +32,7 @@ final class SettingsPage {
 	public function register(): void {
 		add_action( 'admin_init', [ $this, 'register_setting' ] );
 		add_action( 'admin_menu', [ $this, 'add_page' ] );
-		add_filter( 'plugin_action_links_' . plugin_basename( BPG_FILE ), [ $this, 'action_links' ] );
+		add_filter( 'plugin_action_links_' . plugin_basename( BPGUARD_FILE ), [ $this, 'action_links' ] );
 	}
 
 	/**
@@ -108,18 +108,18 @@ final class SettingsPage {
 				<?php settings_fields( self::GROUP ); ?>
 				<table class="form-table" role="presentation">
 					<tr>
-						<th scope="row"><label for="bpg-mode"><?php esc_html_e( 'When a password is breached', 'wp-breached-password-guard' ); ?></label></th>
+						<th scope="row"><label for="bpguard-mode"><?php esc_html_e( 'When a password is breached', 'wp-breached-password-guard' ); ?></label></th>
 						<td>
-							<select id="bpg-mode" name="<?php echo esc_attr( $this->field( 'mode' ) ); ?>">
+							<select id="bpguard-mode" name="<?php echo esc_attr( $this->field( 'mode' ) ); ?>">
 								<option value="<?php echo esc_attr( Settings::MODE_BLOCK ); ?>" <?php selected( $values['mode'], Settings::MODE_BLOCK ); ?>><?php esc_html_e( 'Reject it', 'wp-breached-password-guard' ); ?></option>
 								<option value="<?php echo esc_attr( Settings::MODE_WARN ); ?>" <?php selected( $values['mode'], Settings::MODE_WARN ); ?>><?php esc_html_e( 'Accept it, but remind the user to change it', 'wp-breached-password-guard' ); ?></option>
 							</select>
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><label for="bpg-threshold"><?php esc_html_e( 'Minimum breach count', 'wp-breached-password-guard' ); ?></label></th>
+						<th scope="row"><label for="bpguard-threshold"><?php esc_html_e( 'Minimum breach count', 'wp-breached-password-guard' ); ?></label></th>
 						<td>
-							<input type="number" min="1" step="1" class="small-text" id="bpg-threshold" name="<?php echo esc_attr( $this->field( 'threshold' ) ); ?>" value="<?php echo esc_attr( (string) $values['threshold'] ); ?>" />
+							<input type="number" min="1" step="1" class="small-text" id="bpguard-threshold" name="<?php echo esc_attr( $this->field( 'threshold' ) ); ?>" value="<?php echo esc_attr( (string) $values['threshold'] ); ?>" />
 							<p class="description"><?php esc_html_e( 'A password is treated as breached when it appears at least this many times. 1 follows NIST SP 800-63B strictly.', 'wp-breached-password-guard' ); ?></p>
 						</td>
 					</tr>
@@ -145,15 +145,15 @@ final class SettingsPage {
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><label for="bpg-timeout"><?php esc_html_e( 'Request timeout (seconds)', 'wp-breached-password-guard' ); ?></label></th>
+						<th scope="row"><label for="bpguard-timeout"><?php esc_html_e( 'Request timeout (seconds)', 'wp-breached-password-guard' ); ?></label></th>
 						<td>
-							<input type="number" min="1" max="10" step="1" class="small-text" id="bpg-timeout" name="<?php echo esc_attr( $this->field( 'timeout' ) ); ?>" value="<?php echo esc_attr( (string) $values['timeout'] ); ?>" />
+							<input type="number" min="1" max="10" step="1" class="small-text" id="bpguard-timeout" name="<?php echo esc_attr( $this->field( 'timeout' ) ); ?>" value="<?php echo esc_attr( (string) $values['timeout'] ); ?>" />
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><label for="bpg-cache-hours"><?php esc_html_e( 'Cache range responses (hours)', 'wp-breached-password-guard' ); ?></label></th>
+						<th scope="row"><label for="bpguard-cache-hours"><?php esc_html_e( 'Cache range responses (hours)', 'wp-breached-password-guard' ); ?></label></th>
 						<td>
-							<input type="number" min="0" max="168" step="1" class="small-text" id="bpg-cache-hours" name="<?php echo esc_attr( $this->field( 'cache_hours' ) ); ?>" value="<?php echo esc_attr( (string) $values['cache_hours'] ); ?>" />
+							<input type="number" min="0" max="168" step="1" class="small-text" id="bpguard-cache-hours" name="<?php echo esc_attr( $this->field( 'cache_hours' ) ); ?>" value="<?php echo esc_attr( (string) $values['cache_hours'] ); ?>" />
 							<p class="description"><?php esc_html_e( '0 disables the cache. Cached data is the public range response for a hash prefix, never a password or full hash.', 'wp-breached-password-guard' ); ?></p>
 						</td>
 					</tr>
