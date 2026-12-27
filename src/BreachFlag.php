@@ -40,6 +40,10 @@ final class BreachFlag {
 	 * @return void
 	 */
 	public static function clear( int $user_id ): void {
+		if ( $user_id <= 0 ) {
+			return;
+		}
+
 		delete_user_meta( $user_id, self::META_KEY );
 	}
 

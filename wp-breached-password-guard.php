@@ -33,7 +33,12 @@ require_once __DIR__ . '/src/BreachFlag.php';
 require_once __DIR__ . '/src/Plugin.php';
 require_once __DIR__ . '/src/Admin/SettingsPage.php';
 
-add_action( 'plugins_loaded', [ \BreachedPasswordGuard\Plugin::class, 'boot' ] );
+add_action(
+	'plugins_loaded',
+	static function (): void {
+		\BreachedPasswordGuard\Plugin::boot();
+	}
+);
 
 add_action(
 	'init',
