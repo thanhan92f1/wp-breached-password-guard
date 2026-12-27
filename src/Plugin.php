@@ -1,0 +1,412 @@
+<?php
+/**
+ * Hook wiring.
+ *
+ * @package BreachedPasswordGuard
+ */
+
+namespace BreachedPasswordGuard;
+
+use WP_Error;
+use WP_User;
+
+/**
+ * Connects the password checker to the WordPress forms that set a password.
+ */
+final class Plugin {
+
+	/**
+	 * Booted instance.
+	 *
+	 * @var self|null
+	 */
+	private static $instance = null;
+
+	/**
+	 * Fixed settings (tests); null means "load from the database on every check".
+	 *
+	 * @var Settings|null
+	 */
+	private $settings;
+
+	/**
+	 * Fixed checker (tests); null means "build from the current settings".
+	 *
+	 * @var PasswordChecker|null
+	 */
+	private $checker;
+
+	/**
+	 * Lower-cased logins/emails whose new password was breached while in warn mode.
+	 *
+	 * @var array<string, true>
+	 */
+	private $pending = [];
+
+	/**
+	 * Constructor.
+	 *
+	 * @param Settings|null        $settings Fixed settings, or null to read the option on demand.
+	 * @param PasswordChecker|null $checker  Fixed checker, or null to build one from the settings.
+	 */
+	public function __construct( ?Settings $settings = null, ?PasswordChecker $checker = null ) {
+		$this->settings = $settings;
+		$this->checker  = $checker;
+	}
+
+	/**
+	 * Create and register the shared instance. Safe to call more than once.
+	 *
+	 * @return self
+	 */
+	public static function boot(): self {
+		if ( null === self::$instance ) {
+			self::$instance = new self();
+			self::$instance->register();
+
+			if ( is_admin() ) {
+				( new Admin\SettingsPage() )->register();
+			}
+		}
+
+		return self::$instance;
+	}
+
+	/**
+	 * The booted instance, if any.
+	 *
+	 * @return self|null
+	 */
+	public static function instance(): ?self {
+		return self::$instance;
+	}
+
+	/**
+	 * Register WordPress hooks.
+	 *
+	 * @return void
+	 */
+	public function register(): void {
+		add_action( 'user_profile_update_errors', [ $this, 'on_profile_update_errors' ], 10, 3 );
+		add_filter( 'registration_errors', [ $this, 'on_registration_errors' ], 10, 3 );
+		add_action( 'validate_password_reset', [ $this, 'on_validate_password_reset' ], 10, 2 );
+
+		add_action( 'user_register', [ $this, 'flush_pending' ], 10, 1 );
+		add_action( 'profile_update', [ $this, 'flush_pending' ], 10, 1 );
+		add_action( 'after_password_reset', [ $this, 'on_after_password_reset' ], 10, 1 );
+
+		add_action( 'admin_notices', [ $this, 'render_admin_notice' ] );
+	}
+
+	/**
+	 * Current settings.
+	 *
+	 * @return Settings
+	 */
+	public function settings(): Settings {
+		return $this->settings ?? Settings::load();
+	}
+
+	/**
+	 * Check a password against the policy.
+	 *
+	 * Returns an error when the password must be rejected, or null when it may be used. In warn mode a
+	 * breached password is accepted and the given identities are remembered so the user can be flagged
+	 * once the account has been saved.
+	 *
+	 * @param string                    $password   Plain-text password.
+	 * @param array<int|string, string> $roles      Roles of the user the password is for.
+	 * @param array<int, string>        $identities Login and/or email of that user.
+	 * @return WP_Error|null
+	 */
+	public function validate( string $password, array $roles, array $identities = [] ): ?WP_Error {
+		$settings = $this->settings();
+
+		if ( '' === $password || ! $settings->applies_to( $roles ) ) {
+			return null;
+		}
+
+		$checker = $this->checker ?? new PasswordChecker( new HibpRangeClient( $settings->timeout(), $settings->cache_ttl() ) );
+		$result  = $checker->check( $password );
+
+		if ( ! $result->is_available() ) {
+			if ( $settings->fail_open() || ! $settings->is_blocking() ) {
+				return null;
+			}
+
+			return new WP_Error( 'bpg_unavailable', self::unavailable_message() );
+		}
+
+		if ( ! $result->is_breached( $settings->threshold() ) ) {
+			return null;
+		}
+
+		if ( ! $settings->is_blocking() ) {
+			foreach ( $identities as $identity ) {
+				if ( '' !== $identity ) {
+					$this->pending[ strtolower( $identity ) ] = true;
+				}
+			}
+
+			return null;
+		}
+
+		return new WP_Error( 'bpg_breached', self::breached_message() );
+	}
+
+	/**
+	 * Profile screen and "Add New User" screen (user-edit.php, profile.php, user-new.php).
+	 *
+	 * @param WP_Error  $errors Errors collected so far (passed by reference by core).
+	 * @param bool      $update Whether an existing user is being updated.
+	 * @param \stdClass $user   User data being saved; user_pass is only set when a new password was entered.
+	 * @return void
+	 */
+	public function on_profile_update_errors( $errors, $update, $user ): void {
+		if ( ! $errors instanceof WP_Error || ! is_object( $user ) ) {
+			return;
+		}
+
+		$password = isset( $user->user_pass ) && is_string( $user->user_pass ) ? $user->user_pass : '';
+		if ( '' === $password ) {
+			return;
+		}
+
+		$roles = [];
+		if ( $update && ! empty( $user->ID ) ) {
+			$existing = get_userdata( (int) $user->ID );
+			if ( $existing instanceof WP_User ) {
+				$roles = $existing->roles;
+			}
+		}
+		if ( isset( $user->role ) && is_string( $user->role ) && '' !== $user->role ) {
+			$roles[] = $user->role;
+		}
+		if ( [] === $roles ) {
+			$roles[] = self::default_role();
+		}
+
+		$this->merge(
+			$errors,
+			$this->validate( $password, $roles, self::identities( $user->user_login ?? '', $user->user_email ?? '' ) )
+		);
+	}
+
+	/**
+	 * Front-end registration (wp-login.php?action=register).
+	 *
+	 * Core's form has no password field, so this only runs when a theme or plugin adds one named
+	 * "pass1" or "user_pass", or supplies the password through the
+	 * "breached_password_guard_registration_password" filter.
+	 *
+	 * @param WP_Error $errors               Registration errors.
+	 * @param string   $sanitized_user_login Login.
+	 * @param string   $user_email           Email.
+	 * @return WP_Error
+	 */
+	public function on_registration_errors( $errors, $sanitized_user_login, $user_email ) {
+		if ( ! $errors instanceof WP_Error ) {
+			return $errors;
+		}
+
+		/**
+		 * Filters the password submitted with the registration form.
+		 *
+		 * @param string $password             Password found in the request ("pass1" or "user_pass"), or ''.
+		 * @param string $sanitized_user_login Login.
+		 * @param string $user_email           Email.
+		 */
+		$password = apply_filters(
+			'breached_password_guard_registration_password',
+			self::posted_password( [ 'pass1', 'user_pass' ] ),
+			$sanitized_user_login,
+			$user_email
+		);
+
+		if ( is_string( $password ) && '' !== $password ) {
+			$this->merge(
+				$errors,
+				$this->validate( $password, [ self::default_role() ], self::identities( $sanitized_user_login, $user_email ) )
+			);
+		}
+
+		return $errors;
+	}
+
+	/**
+	 * Password reset form (wp-login.php?action=rp); WooCommerce fires the same hook for its own form.
+	 *
+	 * @param WP_Error         $errors Errors.
+	 * @param WP_User|WP_Error $user   User whose password is being reset, or an error for invalid keys.
+	 * @return void
+	 */
+	public function on_validate_password_reset( $errors, $user ): void {
+		if ( ! $errors instanceof WP_Error || ! $user instanceof WP_User ) {
+			return;
+		}
+
+		$password = self::posted_password( [ 'pass1', 'password_1' ] );
+		if ( '' === $password ) {
+			return;
+		}
+
+		$this->merge( $errors, $this->validate( $password, $user->roles, self::identities( $user->user_login, $user->user_email ) ) );
+	}
+
+	/**
+	 * Flag a just-saved user whose new password was found breached in warn mode.
+	 *
+	 * @param int|string $user_id User ID.
+	 * @return void
+	 */
+	public function flush_pending( $user_id ): void {
+		if ( [] === $this->pending ) {
+			return;
+		}
+
+		$user_id = (int) $user_id;
+		clean_user_cache( $user_id );
+		$user = get_userdata( $user_id );
+		if ( ! $user instanceof WP_User ) {
+			return;
+		}
+
+		$keys    = self::identities( $user->user_login, $user->user_email );
+		$matched = false;
+		foreach ( $keys as $key ) {
+			if ( isset( $this->pending[ $key ] ) ) {
+				$matched = true;
+				unset( $this->pending[ $key ] );
+			}
+		}
+
+		if ( $matched ) {
+			BreachFlag::flag( $user );
+		}
+	}
+
+	/**
+	 * After a password reset.
+	 *
+	 * @param WP_User $user User.
+	 * @return void
+	 */
+	public function on_after_password_reset( $user ): void {
+		if ( $user instanceof WP_User ) {
+			$this->flush_pending( $user->ID );
+		}
+	}
+
+	/**
+	 * Remind a flagged user in wp-admin to change their password.
+	 *
+	 * @return void
+	 */
+	public function render_admin_notice(): void {
+		$user = wp_get_current_user();
+		if ( ! $user->exists() || ! BreachFlag::is_flagged( $user ) ) {
+			return;
+		}
+
+		printf(
+			'<div class="notice notice-warning"><p>%1$s <a href="%2$s">%3$s</a></p></div>',
+			esc_html( self::warning_message() ),
+			esc_url( get_edit_profile_url( $user->ID ) . '#password' ),
+			esc_html__( 'Change your password', 'wp-breached-password-guard' )
+		);
+	}
+
+	/**
+	 * Message shown when a breached password is rejected.
+	 *
+	 * @return string
+	 */
+	public static function breached_message(): string {
+		return __( 'This password has appeared in a known data breach, which makes it unsafe to use. Please choose a different password.', 'wp-breached-password-guard' );
+	}
+
+	/**
+	 * Message shown to users whose current password is breached.
+	 *
+	 * @return string
+	 */
+	public static function warning_message(): string {
+		return __( 'Your current password has appeared in a known data breach. Please change it to keep your account safe.', 'wp-breached-password-guard' );
+	}
+
+	/**
+	 * Message shown when the breach check cannot run and the site is configured to fail closed.
+	 *
+	 * @return string
+	 */
+	public static function unavailable_message(): string {
+		return __( 'We could not check this password against known data breaches right now. Please try again in a moment.', 'wp-breached-password-guard' );
+	}
+
+	/**
+	 * Copy errors from $source into $target.
+	 *
+	 * @param WP_Error      $target Target.
+	 * @param WP_Error|null $source Source.
+	 * @return void
+	 */
+	private function merge( WP_Error $target, ?WP_Error $source ): void {
+		if ( null !== $source ) {
+			$target->merge_from( $source );
+		}
+	}
+
+	/**
+	 * Role given to newly registered users.
+	 *
+	 * @return string
+	 */
+	private static function default_role(): string {
+		$role = get_option( 'default_role', 'subscriber' );
+
+		return is_string( $role ) && '' !== $role ? $role : 'subscriber';
+	}
+
+	/**
+	 * Normalised, non-empty login/email list.
+	 *
+	 * @param mixed ...$values Login, email.
+	 * @return array<int, string>
+	 */
+	private static function identities( ...$values ): array {
+		$result = [];
+		foreach ( $values as $value ) {
+			if ( is_string( $value ) && '' !== $value ) {
+				$result[] = strtolower( $value );
+			}
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Read a password from the current POST request without altering it.
+	 *
+	 * Nonce verification is the responsibility of the form that submits the password; this plugin only
+	 * inspects the value that the form's own handler is about to save. Passwords are deliberately not
+	 * sanitised, because sanitisation would change the value being checked.
+	 *
+	 * @param array<int, string> $keys Field names to try, in order.
+	 * @return string
+	 */
+	private static function posted_password( array $keys ): string {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		foreach ( $keys as $key ) {
+			if ( ! isset( $_POST[ $key ] ) ) {
+				continue;
+			}
+			$value = wp_unslash( $_POST[ $key ] );
+			if ( is_string( $value ) && '' !== $value ) {
+				return $value;
+			}
+		}
+		// phpcs:enable
+
+		return '';
+	}
+}
