@@ -145,3 +145,23 @@ jobs:
 
       - name: PHPUnit (WordPress test suite + MySQL)
         run: vendor/bin/phpunit -c phpunit-integration.xml.dist
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check versions are consistent
+        run: |
+          version="$(sed -n 's/^Stable tag:[[:space:]]*//p' readme.txt)"
+          bin/check-version.sh "${version}"
+
+      - name: Build plugin zip
+        run: bin/build-zip.sh "ci-${GITHUB_SHA::7}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-zip
+          path: dist/
+          retention-days: 7

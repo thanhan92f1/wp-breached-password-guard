@@ -11,7 +11,6 @@
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       wp-breached-password-guard
- * Domain Path:       /languages
  *
  * @package BreachedPasswordGuard
  */
@@ -37,12 +36,5 @@ add_action(
 	'plugins_loaded',
 	static function (): void {
 		\BreachedPasswordGuard\Plugin::boot();
-	}
-);
-
-add_action(
-	'init',
-	static function (): void {
-		load_plugin_textdomain( 'wp-breached-password-guard', false, dirname( plugin_basename( BPGUARD_FILE ) ) . '/languages' );
 	}
 );
